@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>マナの森の冒険２ — こだま遺跡の段丘</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport">
+        <canvas id="game-canvas" class="game-canvas"></canvas>
+        <div id="fx-sunbeam" class="fx-layer"></div>
+        <div id="fx-vignette" class="fx-layer"></div>
+      </div>
+
+      <!-- Top HUD Bar (3 Ancient Seals + Mana Shards + Defeated + Timer + Controls) -->
+      <header id="hud-top" class="hud-hidden">
+        <div class="mana-panel hud-stat-group">
+          <div class="stat-item">
+            <span class="stat-label">紋章</span>
+            <div class="seal-pips" aria-label="3つの紋章">
+              <span id="seal-pip-wind" class="seal-pip wind" title="西：風の紋章">風</span>
+              <span id="seal-pip-earth" class="seal-pip earth" title="東：大地の紋章">地</span>
+              <span id="seal-pip-flame" class="seal-pip flame" title="南東：炎の紋章">炎</span>
+            </div>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-item">
+            <span class="stat-icon crystal-dot"></span>
+            <span class="stat-label">欠片</span>
+            <span id="hud-shards" class="stat-value">0/8</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-item">
+            <span class="stat-label">討伐</span>
+            <span id="hud-defeated" class="stat-value">0</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-item">
+            <span class="stat-label">時間</span>
+            <span id="hud-timer" class="stat-value">0.0s</span>
+          </div>
+        </div>
+
+        <div class="mana-panel hud-controls-mini">
+          <button id="btn-gamepad" class="chip-btn pad-chip pad-hidden" title="ゲームパッド接続中（クリックで操作設定）">🎮 PAD</button>
+          <button id="btn-config" class="chip-btn" title="キー・ゲームパッド設定">⚙️ 設定</button>
+          <button id="btn-guide" class="chip-btn" title="[B / SELECT] 冒険ガイド・図鑑">📖 図鑑 0/7 [B]</button>
+          <button id="btn-camera" class="chip-btn" title="[V] 2D表示倍率切替">標準SFC [V]</button>
+          <button id="btn-bgm" class="chip-btn active" title="[N] BGM ON/OFF">BGM [N]</button>
+          <button id="btn-sound" class="chip-btn active" title="[M] 効果音 ON/OFF">SE [M]</button>
+          <button id="btn-pause" class="chip-btn" title="[Esc/P] 一時停止・メニュー">⏸ [P]</button>
+        </div>
+      </header>
+
+      <!-- Mini-Boss Health Bar (slides in when fighting イワゴロン!) -->
+      <div id="hud-boss" class="mana-panel hud-hidden" aria-label="ボスHP">
+        <div class="boss-header">
+          <strong>🗿 遺跡の番人 イワゴロン</strong>
+          <span id="hud-boss-state">🛡️ 装甲あり（ボム実・ツボ投げで破壊！）</span>
+        </div>
+        <div class="boss-track">
+          <div id="hud-boss-fill" class="boss-fill"></div>
+        </div>
+      </div>
+
+      <!-- Subtle SFC Area Entry Ribbon -->
+      <div id="area-banner" class="area-banner area-hidden" aria-live="polite">― こだま広場 ―</div>
+
+      <!-- Action Combo Counter Badge -->
+      <div id="hud-combo" class="combo-badge hud-hidden">
+        <strong id="hud-combo-text">2 CHAIN!</strong>
+      </div>
+
+      <!-- Bottom-center Status Bar (HP + Power Gauge + Carrying Indicator) -->
+      <section id="hud-combat" class="mana-panel hud-hidden" aria-label="戦闘・アクションステータス">
+        <div id="hud-carry-row" class="carry-row carry-hidden">
+          <span id="hud-carry-text">🏺 ツボ</span>
+        </div>
+        <div class="combat-bar-row">
+          <span class="bar-tag hp-tag">HP</span>
+          <div class="hp-pips" id="hud-hp-pips"></div>
+          <span class="bar-num" id="hud-hp-text">10/10</span>
+        </div>
+        <div class="combat-bar-row">
+          <span class="bar-tag pwr-tag">力</span>
+          <div class="power-track">
+            <div class="power-fill ready" id="hud-power-fill"></div>
+          </div>
+          <span class="bar-num power-pct ready" id="hud-power-pct">100%</span>
+        </div>
+      </section>
+
+      <!-- Bottom-left 8-Way Compass & Action State / Elevation Monitor -->
+      <aside id="hud-compass" class="mana-panel hud-hidden">
+        <div class="compass-ring" aria-label="8方向インジケータ">
+          <span class="dir-pip" data-dir="NW">↖</span>
+          <span class="dir-pip" data-dir="N">↑</span>
+          <span class="dir-pip" data-dir="NE">↗</span>
+          <span class="dir-pip" data-dir="W">←</span>
+          <span class="dir-center" id="compass-dir-label">N</span>
+          <span class="dir-pip" data-dir="E">→</span>
+          <span class="dir-pip" data-dir="SW">↙</span>
+          <span class="dir-pip" data-dir="S">↓</span>
+          <span class="dir-pip" data-dir="SE">↘</span>
+        </div>
+        <div class="compass-meta">
+          <div class="meta-row"><span>動作</span><strong id="hud-state">待機</strong></div>
+          <div class="meta-row"><span>高さ</span><strong id="hud-elev">平地 1F</strong></div>
+          <div class="meta-row"><span>目標</span><strong id="hud-nearest">--</strong></div>
+        </div>
+      </aside>
+
+      <!-- Bottom-right Pixel-Art Mini-Map + Action Controls -->
+      <aside id="hud-minimap-wrap" class="mana-panel hud-hidden">
+        <div class="minimap-header">
+          <span>こだま遺跡マップ</span>
+          <span class="minimap-legend">
+            <i class="dot-seal"></i>紋章
+            <i class="dot-crystal"></i>欠片
+          </span>
+        </div>
+        <canvas id="minimap-canvas" width="80" height="80"></canvas>
+        <div id="minimap-keys" class="minimap-keys">
+          <kbd>Space</kbd>跳 · <kbd>E</kbd>/<kbd>X</kbd>持投 · <kbd>Z</kbd>斬 · <kbd>Q</kbd>回避
+        </div>
+      </aside>
+
+      <!-- Touch Controls (coarse pointer / mobile) -->
+      <div id="touch-controls" class="touch-hidden">
+        <div id="touch-pad" class="touch-pad" aria-label="移動パッド">
+          <div id="touch-knob" class="touch-knob"></div>
+        </div>
+        <div class="touch-actions">
+          <button id="touch-roll" class="touch-btn sub">避</button>
+          <button id="touch-action" class="touch-btn act">持投</button>
+          <button id="touch-jump" class="touch-btn jmp">跳</button>
+          <button id="touch-attack" class="touch-btn attack">⚔️</button>
+        </div>
+      </div>
+
+      <!-- Floating Toast Banner -->
+      <div id="toast-banner" class="toast-hidden"></div>
+
+      <!-- Title Overlay -->
+      <div id="overlay-title" class="overlay-screen">
+        <div class="title-card mana-panel-ornate">
+          <div class="title-badge">2D PIXEL ACTION ADVENTURE · VER 2.0</div>
+          <h1 class="game-title">マナの森の冒険２</h1>
+          <div class="game-subtitle-tag">〜 こだま遺跡の段丘：跳んで・持って・投げて！ 〜</div>
+          <p class="game-subtitle">
+            ジャンプで川や衝撃波を飛び越え、ツボ・重石・ボム実・丸まった甲虫を持って投げよう！<br />
+            西・東・南東に眠る <strong>3つの紋章</strong> を集め、北の聖域の番人 <strong>イワゴロン</strong> に挑め！
+          </p>
+
+          <div class="title-records">
+            <div class="rec-pill"><span>ベスト</span><strong id="title-best-time">--.-s</strong></div>
+            <div class="rec-pill"><span>最高ランク</span><strong id="title-best-rank">-</strong></div>
+            <div class="rec-pill"><span>図鑑発見</span><strong id="title-guide-count">0 / 7</strong></div>
+          </div>
+
+          <div class="title-actions">
+            <button id="btn-start-adventure" class="mana-btn primary">
+              ⚔️ こだま遺跡の冒険スタート（3紋章＋ボス戦）
+            </button>
+            <div class="title-sub-actions three-col">
+              <button id="btn-start-free" class="mana-btn secondary">
+                🌿 フリー散策
+              </button>
+              <button id="btn-title-guide" class="mana-btn secondary">
+                📖 図鑑・ガイド
+              </button>
+              <button id="btn-title-config" class="mana-btn secondary">
+                ⚙️ キー・パッド設定
+              </button>
+            </div>
+          </div>
+
+          <div id="title-footer-hints" class="title-footer-hints">
+            <span><kbd>WASD</kbd>/<kbd>矢印</kbd> 8方向移動</span>
+            <span><kbd>Space</kbd>/<kbd>K</kbd> ジャンプ</span>
+            <span><kbd>E</kbd>/<kbd>X</kbd>/<kbd>右クリック</kbd> 持つ・投げる</span>
+            <span><kbd>Z</kbd>/<kbd>J</kbd>/<kbd>左クリック</kbd> 剣斬り（空中で斬り落とし！）</span>
+            <span><kbd>Q</kbd>/<kbd>L</kbd> 回避ロール</span>
+            <span><kbd>Shift</kbd> ダッシュ</span>
+          </div>
+          <div id="title-gamepad-status" class="gamepad-status">
+            🎮 ゲームパッド対応（接続後ボタン押下で認識：A/×跳 · X/□斬 · B/○持投 · R1回避 · L1走）
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="overlay-pause" class="overlay-screen overlay-hidden">
+        <div class="title-card mana-panel-ornate pause-card">
+          <div class="title-badge">PAUSED</div>
+          <h2 class="result-title">一時停止</h2>
+          <div class="pause-settings">
+            <button id="btn-pause-mode" class="chip-btn">モード：遺跡の冒険</button>
+            <button id="btn-pause-avatar" class="chip-btn">キャラ：冒険者 [C]</button>
+            <button id="btn-pause-fx" class="chip-btn active">光演出 [H]：ON</button>
+          </div>
+          <div class="title-actions">
+            <button id="btn-resume" class="mana-btn primary">▶ 冒険を再開する</button>
+            <div class="title-sub-actions">
+              <button id="btn-pause-guide" class="mana-btn secondary">📖 図鑑・ガイド</button>
+              <button id="btn-pause-config" class="mana-btn secondary">⚙️ キー・パッド設定</button>
+            </div>
+            <div class="title-sub-actions">
+              <button id="btn-pause-retry" class="mana-btn secondary">🔄 やり直す</button>
+              <button id="btn-pause-title" class="mana-btn secondary">🏠 タイトルへ</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Field Guide & Action Handbook Modal ([B]) -->
+      <div id="overlay-guide" class="overlay-screen overlay-hidden">
+        <div class="bestiary-card mana-panel-ornate">
+          <div class="bestiary-header">
+            <div>
+              <div class="title-badge">ADVENTURE 2 FIELD GUIDE</div>
+              <h2 class="bestiary-title">冒険ガイド ＆ いきもの図鑑 <span id="guide-progress">0 / 7</span></h2>
+            </div>
+            <button id="btn-guide-close" class="chip-btn">✕ 閉じる [B]</button>
+          </div>
+
+          <div class="action-tips-bar">
+            <div class="tip-chip"><strong>🦘 ジャンプ＆斬り落とし</strong>：飛び石・衝撃波を飛び越え＆空中で剣を押すと<strong>斬り落とし！</strong></div>
+            <div class="tip-chip"><strong>⚔️ 回転斬り＆派生技</strong>：剣を<strong>長押し→離す</strong>で360°回転斬り／ダッシュ・回避直後の攻撃で<strong>突進斬り！</strong></div>
+            <div class="tip-chip"><strong>✨ ジャスト回避＆カウンター</strong>：直前回避でスロー＆ロックオン→攻撃で<strong>相手へ自動で踏み込む反撃！</strong></div>
+            <div class="tip-chip"><strong>🏺 持つ・投げる＆ボヨンキノコ</strong>：ツボ・重石・ボム実・コロンムシ投擲＆キノコで高台2Fへ大ジャンプ</div>
+          </div>
+          <div class="pad-tips-strip" id="guide-pad-strip">
+            🎮 <strong>ゲームパッド操作</strong>：左スティック/十字＝移動 · <strong>A/×</strong>＝ジャンプ · <strong>X/□</strong>＝剣斬り/斬り落とし · <strong>B/○</strong>＝持つ/投げる · <strong>Y/△/R1</strong>＝回避 · <strong>L1/L2/R2</strong>＝ダッシュ · <strong>START</strong>＝ポーズ · <strong>SELECT</strong>＝図鑑
+          </div>
+
+          <div id="guide-grid" class="bestiary-grid"></div>
+        </div>
+      </div>
+
+      <!-- Key & Gamepad Config Modal -->
+      <div id="overlay-config" class="overlay-screen overlay-hidden">
+        <div class="config-card mana-panel-ornate">
+          <div class="bestiary-header">
+            <div>
+              <div class="title-badge">KEY &amp; GAMEPAD CONFIG</div>
+              <h2 class="bestiary-title">キー ＆ ゲームパッド設定</h2>
+            </div>
+            <button id="btn-config-close" class="chip-btn">✕ 閉じる</button>
+          </div>
+
+          <div class="config-presets">
+            <span class="preset-label">プリセット：</span>
+            <button id="btn-preset-wasd" class="chip-btn">⌨️ 標準 (WASD)</button>
+            <button id="btn-preset-zxc" class="chip-btn">⌨️ 矢印＋ZXC</button>
+            <button id="btn-preset-pad-std" class="chip-btn">🎮 標準 (Xbox/PS)</button>
+            <button id="btn-preset-pad-nin" class="chip-btn">🎮 Nintendo風</button>
+            <button id="btn-preset-reset" class="chip-btn danger-chip">↺ 初期設定</button>
+          </div>
+
+          <div id="config-status-msg" class="config-status-msg">
+            変更したい項目をクリックして、割り当てたいキー／ボタンを押してください（重複時は自動で入れ替え・自動保存）。
+          </div>
+
+          <div class="config-table">
+            <div class="config-table-head">
+              <span>アクション</span>
+              <span>⌨️ キーボード</span>
+              <span>🎮 ゲームパッド</span>
+            </div>
+            <div id="config-action-rows" class="config-rows"></div>
+          </div>
+
+          <div class="config-move-section">
+            <div class="config-move-title">
+              <strong>⌨️ キーボード移動キー</strong>
+              <span>※ゲームパッドは左スティック／十字キーで移動</span>
+            </div>
+            <div id="config-move-rows" class="config-move-grid"></div>
+          </div>
+
+          <div class="config-footer-note">
+            <span>※ マウス（左クリック斬り・右クリック持投）は常時有効 · パッドメニュー：十字/スティック選択・A/×決定・B/○閉じる</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result Overlay -->
+      <div id="overlay-result" class="overlay-screen overlay-hidden">
+        <div class="title-card mana-panel-ornate">
+          <div class="result-top-row">
+            <div>
+              <div class="title-badge" id="result-badge">ADVENTURE 2 CLEAR!</div>
+              <h2 class="result-title" id="result-title">こだま遺跡の宝玉を手に入れた！</h2>
+            </div>
+            <div id="result-rank-medal" class="rank-medal rank-s">
+              <span>RANK</span>
+              <strong id="res-rank-letter">S</strong>
+            </div>
+          </div>
+          <p class="result-desc" id="result-desc"></p>
+          <div id="result-bonuses" class="result-bonuses"></div>
+          <div class="result-stats">
+            <div class="res-box">
+              <span id="res-time-label">クリアタイム</span>
+              <strong id="res-time">64.2s</strong>
+            </div>
+            <div class="res-box">
+              <span>スコア</span>
+              <strong id="res-score">4,280</strong>
+            </div>
+            <div class="res-box">
+              <span>収集 / 討伐</span>
+              <strong id="res-combat">欠片 8/8 · 討伐 10</strong>
+            </div>
+          </div>
+          <div class="title-actions">
+            <button id="btn-retry" class="mana-btn primary">⚔️ もう一度冒険する</button>
+            <div class="title-sub-actions">
+              <button id="btn-result-free" class="mana-btn secondary">🌿 フリー散策</button>
+              <button id="btn-result-title" class="mana-btn secondary">🏠 タイトルへ</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
